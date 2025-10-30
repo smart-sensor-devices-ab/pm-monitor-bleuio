@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>
+      BleuIO + HibouAir — Particulate Monitor (PM1.0 / PM2.5 / PM10)
+    </title>
+
+    <!-- Tailwind (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+      :root {
+        --pm1: 0;
+        --pm25: 0;
+        --pm10: 0;
+      } /* 0..100% fill for bars */
+
+      /* Gradient bars (kept from your version) */
+      .bar {
+        position: relative;
+        width: 100%;
+        height: 52px;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgb(229 231 235); /* tailwind slate-200 */
+        background: linear-gradient(
+          90deg,
+          #3aa0ff 0%,
+          #41d17d 25%,
+          #ffd54d 55%,
+          #ff8a33 80%,
+          #f44336 100%
+        );
+      }
+      .mask {
+        position: absolute;
+        inset: 0;
+        background: #fff;
+        transform-origin: left center;
+        mix-blend-mode: lighten;
+      }
+      .mask.pm1 {
+        transform: translateX(calc(var(--pm1) * 1%));
+      }
+      .mask.pm25 {
+        transform: translateX(calc(var(--pm25) * 1%));
+      }
+      .mask.pm10 {
+        transform: translateX(calc(var(--pm10) * 1%));
+      }
+
+      .value {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 1.125rem; /* text-lg */
+        color: #111;
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+        pointer-events: none;
+      }
+
+      /* Log area monospace */
+      #log {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+          'Liberation Mono', monospace;
+      }
+    </style>
+  </head>
+  <body class="bg-slate-50 text-slate-900">
+    <div class="max-w-6xl mx-auto p-6 lg:p-10">
+      <header class="mb-6">
+        <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight">
+          Ambient-Adaptive Particulate Bars
+          <span class="block text-sm md:text-base font-medium text-slate-500">
+            PM1.0 / PM2.5 / PM10 via BleuIO + HibouAir (browser only)
+          </span>
+        </h1>
+      </header>
+
+      <!-- Controls -->
+      <section class="mb-6">
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            id="btnConnect"
+            class="px-4 py-2 rounded-xl font-semibold bg-blue-600 text-white shadow hover:bg-blue-700 active:scale-[0.99]"
+          >
+            Connect BleuIO
+          </button>
+
+          <button
+            id="btnStart"
+            disabled
+            class="px-4 py-2 rounded-xl font-semibold bg-emerald-600 text-white shadow hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Start
+          </button>
+
+          <button
+            id="btnStop"
+            disabled
+            class="px-4 py-2 rounded-xl font-semibold bg-rose-600 text-white shadow hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Stop
+          </button>
+
+          <label class="flex items-center gap-2 ml-2">
+            <span class="text-sm font-semibold text-slate-600">Board ID:</span>
+            <input
+              id="board"
+              value="220063"
+              class="w-28 px-2 py-1 rounded-lg border border-slate-300 bg-white shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </label>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-slate-600"
+                >PM1.0 threshold (µg/m³):</span
+              >
+              <input
+                id="th1"
+                type="number"
+                value="1"
+                class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </label>
+            <label class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-slate-600"
+                >PM2.5 threshold:</span
+              >
+              <input
+                id="th25"
+                type="number"
+                value="2"
+                class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </label>
+            <label class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-slate-600"
+                >PM10 threshold:</span
+              >
+              <input
+                id="th10"
+                type="number"
+                value="5"
+                class="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cards -->
+      <section class="grid md:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl shadow p-5">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold tracking-wide text-slate-600">
+              PM1.0
+            </h3>
+            <span class="text-xs text-slate-400"
+              >display window 0–150 µg/m³</span
+            >
+          </div>
+          <div class="bar">
+            <div class="mask pm1" id="mask1"></div>
+            <div class="value" id="val1">PM1.0 —</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow p-5">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold tracking-wide text-slate-600">
+              PM2.5
+            </h3>
+            <span class="text-xs text-slate-400"
+              >display window 0–150 µg/m³</span
+            >
+          </div>
+          <div class="bar">
+            <div class="mask pm25" id="mask25"></div>
+            <div class="value" id="val25">PM2.5 —</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow p-5 md:col-span-2">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold tracking-wide text-slate-600">PM10</h3>
+            <span class="text-xs text-slate-400"
+              >display window 0–200 µg/m³</span
+            >
+          </div>
+          <div class="bar">
+            <div class="mask pm10" id="mask10"></div>
+            <div class="value" id="val10">PM10 —</div>
+          </div>
+        </div>
+      </section>
+
+      <p id="warn" class="hidden mt-3 text-rose-700 font-semibold">
+        ⚠️ High particulate levels detected
+      </p>
+
+      <!-- Log -->
+      <section class="mt-6">
+        <div class="bg-black text-green-200 rounded-2xl p-4 shadow-inner">
+          <pre
+            id="log"
+            class="h-[200px] overflow-auto text-sm leading-6 whitespace-pre-wrap"
+          ></pre>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      // --- State & elements ---
+      let port, writer;
+      let running = false;
+      let timer = null;
+      let centralSet = false;
+      let scanning = false; // prevent overlap
+
+      const logEl = document.getElementById('log');
+      const btnConnect = document.getElementById('btnConnect');
+      const btnStart = document.getElementById('btnStart');
+      const btnStop = document.getElementById('btnStop');
+      const boardEl = document.getElementById('board');
+
+      const val1 = document.getElementById('val1');
+      const val25 = document.getElementById('val25');
+      const val10 = document.getElementById('val10');
+      const warnEl = document.getElementById('warn');
+
+      const th1El = document.getElementById('th1');
+      const th25El = document.getElementById('th25');
+      const th10El = document.getElementById('th10');
+
+      // --- helpers ---
+      function log(s) {
+        logEl.textContent += s + '\n';
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+
+      function setBar(pm1, pm25, pm10) {
+        const pct1 = clamp(
+          Math.round((clamp(pm1, 0, 150) / 150) * 100),
+          0,
+          100
+        );
+        const pct25 = clamp(
+          Math.round((clamp(pm25, 0, 150) / 150) * 100),
+          0,
+          100
+        );
+        const pct10 = clamp(
+          Math.round((clamp(pm10, 0, 200) / 200) * 100),
+          0,
+          100
+        );
+
+        document.documentElement.style.setProperty('--pm1', pct1);
+        document.documentElement.style.setProperty('--pm25', pct25);
+        document.documentElement.style.setProperty('--pm10', pct10);
+
+        val1.textContent = `PM1.0 ${pm1.toFixed(1)} µg/m³`;
+        val25.textContent = `PM2.5 ${pm25.toFixed(1)} µg/m³`;
+        val10.textContent = `PM10 ${pm10.toFixed(1)} µg/m³`;
+
+        const warn =
+          pm1 >= Number(th1El.value || 1) ||
+          pm25 >= Number(th25El.value || 2) ||
+          pm10 >= Number(th10El.value || 5);
+        warn
+          ? warnEl.classList.remove('hidden')
+          : warnEl.classList.add('hidden');
+      }
+
+      // Parse hex → bytes
+      function hexToBytes(hex) {
+        hex = (hex || '').replace(/[^0-9A-F]/gi, '');
+        if (hex.length % 2) hex = hex.slice(0, -1);
+        const out = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < out.length; i++)
+          out[i] = parseInt(hex.substr(i * 2, 2), 16);
+        return out;
+      }
+
+      // Little-endian 16-bit
+      const u16le = (lo, hi) => lo | (hi << 8);
+
+      /**
+       * TEMP DEBUG DECODER
+       * We will try to decode PM values from both layouts:
+       *  A) long layout (old offsets i+17,i+19,i+21)
+       *  B) compact layout guess using a fallback parse
+       *
+       * We'll log both so you can compare what matches reality.
+       */
+      function decodePMFromAdv(hex) {
+        const b = hexToBytes(hex);
+        for (let i = 0; i <= b.length - 6; i++) {
+          if (b[i] === 0x5b && b[i + 1] === 0x07) {
+            // layout type byte at i+2
+            // we saw 0x05 in your data ("5B 07 05 ...")
+            // we'll assume i+2 === 0x05 means "full env frame" OR "compact env frame"
+            if (b[i + 2] === 0x05) {
+              // Try old offsets (full frame assumption)
+              if (i + 22 < b.length) {
+                const pm1_full = u16le(b[i + 17], b[i + 18]) / 10;
+                const pm25_full = u16le(b[i + 19], b[i + 20]) / 10;
+                const pm10_full = u16le(b[i + 21], b[i + 22]) / 10;
+
+                // Also try compact guess: walk pairs near the tail and dump them
+                const tailPairs = [];
+                for (let k = i + 4; k < b.length; k += 2) {
+                  if (k + 1 >= b.length) break;
+                  tailPairs.push(u16le(b[k], b[k + 1]));
+                }
+
+                return {
+                  pm1_full,
+                  pm25_full,
+                  pm10_full,
+                  rawPairs: tailPairs,
+                };
+              }
+            }
+          }
+        }
+        return null;
+      }
+
+      // --- Serial I/O ---
+      async function connectPort() {
+        try {
+          port = await navigator.serial.requestPort();
+          await port.open({ baudRate: 115200 });
+          writer = port.writable.getWriter();
+          await send('AT');
+          btnStart.disabled = false;
+          log('Connected. BleuIO ready.');
+        } catch (e) {
+          alert('Serial open failed: ' + e);
+        }
+      }
+
+      async function send(cmd) {
+        // Important: we will NOT spam CENTRAL over and over
+        const enc = new TextEncoder();
+        try {
+          await writer.write(enc.encode('\r\n'));
+          await sleep(10);
+          await writer.write(
+            enc.encode(cmd.endsWith('\r\n') ? cmd : cmd + '\r\n')
+          );
+          log('>> ' + cmd.trim());
+          await sleep(30);
+        } catch (e) {
+          log('WRITE ERROR: ' + e);
+        }
+      }
+
+      async function readFor(ms) {
+        const reader = port.readable.getReader();
+        const td = new TextDecoder();
+        let buf = '';
+        let doneEarly = false;
+
+        const killer = setTimeout(async () => {
+          try {
+            await reader.cancel();
+          } catch {}
+        }, ms);
+
+        try {
+          while (running) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+
+            buf += td.decode(value);
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop();
+
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              //log(line);
+
+              if (line.includes('SCAN COMPLETE')) {
+                doneEarly = true;
+                break;
+              }
+
+              // Extract ADV hex
+              const matches = line.match(/[0-9A-F]{16,}/gi);
+              const hex = matches
+                ? matches.sort((a, b) => b.length - a.length)[0]
+                : null;
+
+              if (hex) {
+                const dec = decodePMFromAdv(hex.toUpperCase());
+                if (dec) {
+                  // Log decoded both ways so we can see live values
+
+                  // For now, display the pm*_full version on UI.
+                  setBar(dec.pm1_full, dec.pm25_full, dec.pm10_full);
+                }
+              }
+            }
+            if (doneEarly) break;
+          }
+        } catch (e) {
+          // normal on cancel
+        } finally {
+          clearTimeout(killer);
+          reader.releaseLock();
+        }
+      }
+
+      async function startLoop() {
+        if (!port || !writer) return;
+        if (running) return; // don't double-start
+
+        running = true;
+        btnStart.disabled = true;
+        btnStop.disabled = false;
+
+        // set CENTRAL only once per session
+        if (!centralSet) {
+          await send('AT+CENTRAL');
+          centralSet = true;
+        }
+
+        const scanSec = 3;
+        const periodMs = 10000;
+
+        const cycle = async () => {
+          if (!running) return;
+          if (scanning) return; // skip if last scan still in progress
+
+          scanning = true;
+
+          const id = (boardEl.value || '220063').trim();
+          const t0 = performance.now();
+
+          try {
+            await send(`AT+FINDSCANDATA=${id}=${scanSec}`);
+            log('SCANNING...');
+            await readFor(scanSec * 1000 + 500);
+          } catch (e) {
+            log('LOOP ERROR: ' + e);
+          } finally {
+            log('SCAN COMPLETE');
+            scanning = false;
+
+            if (running) {
+              const elapsed = performance.now() - t0;
+              const wait = Math.max(0, periodMs - elapsed);
+              timer = setTimeout(cycle, wait);
+            }
+          }
+        };
+
+        cycle();
+      }
+
+      function stopLoop() {
+        running = false;
+        btnStart.disabled = false;
+        btnStop.disabled = true;
+        if (timer) clearTimeout(timer);
+      }
+
+      // wire up
+      btnConnect.addEventListener('click', connectPort);
+      btnStart.addEventListener('click', startLoop);
+      btnStop.addEventListener('click', stopLoop);
+
+      // initial UI view
+      setBar(0, 0, 0);
+    </script>
+  </body>
+</html>
